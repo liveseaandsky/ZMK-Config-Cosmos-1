@@ -65,3 +65,53 @@ Or use `build.yaml` with `west build` (selected by shield name). CI uses `zmkfir
 - Trackball CPI = 600, report queue size = 1 (per @efog recommendation).
 - Encoders are `disabled` by default in `cosmos.dtsi`; enabled per-side in left/right overlays.
 - `build.yaml` builds `settings_reset` as a separate target — run this first after major config changes to clear persistent state.
+
+## Flashing & USB access on the host (CachyOS)
+
+**Flashing needs no udev rule.** The Cosmos is flashed by dropping a `.uf2` onto the `NICE_NANO`
+mass-storage drive (TinyUSB UF2 bootloader, `1209:2233`, entered by double-tapping reset). udisks2
+already mounts that drive read-write as your own uid under `/run/media/<user>/`. There is no serial
+step in this path.
+
+Device identity while running (measured 2026-10-19):
+
+| Property | Value |
+|---|---|
+| VID:PID | `1d50:615e` — ZMK's shared default, **not** unique to this board |
+| USB serial number | `<USB_SERIAL>` — the nRF52840's unique device ID; use this to pin the unit |
+| Stable name | `/dev/serial/by-id/usb-ZMK_Project_Cosmos_<USB_SERIAL>-if00` |
+| Kernel nodes | `/dev/ttyACM0` (ZMK CDC), plus a `hidraw` node for the HID keyboard/mouse |
+
+`70-cosmos.rules` in this repo is **optional** — it only grants the logged-in user `uaccess` to the
+CDC port (ZMK shell, `zmk-output`, serial logs) and to the `hidraw` node (ZMK Studio / WebHID),
+pinned by that serial number. Needed because Arch ships `/dev/ttyACM*` as `root:uucp 0660` with no
+ACL for the desktop user (who is not in `uucp`) and `/dev/hidraw*` as `root:root 0600`.
+
+`uaccess` (seat-scoped ACL) is used rather than group membership on purpose: joining `uucp` would
+open *every* serial port, which was explicitly ruled out. The `70-` filename prefix is required —
+the ACL is applied by `/usr/lib/udev/rules.d/73-seat-late.rules:16`, so the rule must sort before it.
+
+### Status (2026-10-19)
+
+**Not installed.** `/etc/udev/rules.d/` holds only `70-xteink-x4.rules` and `90-usb-wakeup.rules`.
+Installing needs an interactive `sudo` password, so it is done by hand:
+
+```bash
+sudo install -m 644 70-cosmos.rules /etc/udev/rules.d/   # run from the repo root
+sudo udevadm control --reload
+```
+
+### How it was verified (no sudo needed)
+
+`udevadm verify` passes. Both rules were then dry-run against the live keyboard with
+`udevadm test -D <dir-containing-the-rule> "$(udevadm info -q path <node>)"`, comparing output with
+and without `-D`:
+
+- `ttyACM0` → `uaccess` tag applied, `RUN{builtin}+="uaccess"` fires, `/dev/cosmos-shell` symlink added.
+- `hidraw2` (the Cosmos HID node) → tags go from `:seat:` to `:uaccess:seat:` with the ACL builtin.
+
+Trap worth remembering: in `udevadm test` output `CURRENT_TAGS` is the **post-simulation** value, so a
+`uaccess` tag there does not mean the device already had one — always diff against the run without `-D`.
+
+See the Killer Whale repo's `AGENTS.md` for the full recipe, the Arch defaults that bite, and the
+browser-flashing (WebUSB, **Chromium only — Firefox has no WebUSB**) notes for the other keyboard.

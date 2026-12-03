@@ -1,0 +1,20 @@
+# Cosmos (ZMK, nRF52840 Nice Nano) - OPTIONAL. You do NOT need any udev rule to
+# flash this keyboard: flashing is a .uf2 dropped on the NICE_NANO drive (TinyUSB
+# UF2 bootloader, 1209:2233), and udisks2 already mounts that read-write as your own uid
+# under /run/media/<user>/. Nothing here is involved in that path.
+#
+# What this file does fix is the *other* access you may want: Arch ships /dev/ttyACM*
+# as root:uucp 0660 with no ACL for your user (see 50-udev-default.rules), so the ZMK
+# shell, `zmk-output` and serial logs are root-only. Install as
+# /etc/udev/rules.d/70-cosmos.rules only if you want that without sudo.
+#
+# Replace <USB_SERIAL> in both rules with your own value before installing.
+#
+# Pinned to this one unit by the nRF52840's unique USB serial number, which ZMK
+# reports from the chip's device ID. It survives a reset into the bootloader.
+# Re-read it with: udevadm info -q property /dev/ttyACM0 | grep ID_SERIAL_SHORT
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1d50", ATTRS{idProduct}=="615e", ATTRS{serial}=="<USB_SERIAL>", TAG+="uaccess", ENV{ID_MM_DEVICE_IGNORE}="1", SYMLINK+="cosmos-shell"
+
+# ZMK Studio / any WebHID tool for the running keyboard (Arch: /dev/hidraw* is
+# 0600 root:root, so the browser cannot reach it).
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1d50", ATTRS{idProduct}=="615e", ATTRS{serial}=="<USB_SERIAL>", TAG+="uaccess"
